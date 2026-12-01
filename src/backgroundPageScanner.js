@@ -4,7 +4,8 @@
  * without navigating away from the user's current page.
  *
  * The iframe only reads visible controls and reports their metadata. It never
- * clicks controls or invokes their handlers.
+ * clicks controls or invokes their handlers. Navigation classification is
+ * preserved so AISearchBar can decide whether a match may be opened.
  */
 
 const SCAN_MESSAGE = "HOURMAKER_PAGE_SCAN_RESULT";
@@ -13,7 +14,10 @@ const DEFAULT_ROUTE_TIMEOUT = 12000;
 
 export function isBackgroundScanFrame() {
   if (typeof window === "undefined") return false;
-  return new URLSearchParams(window.location.search).get(SCAN_QUERY_KEY) === "1";
+
+  return (
+    new URLSearchParams(window.location.search).get(SCAN_QUERY_KEY) === "1"
+  );
 }
 
 function getCleanPath(path) {
@@ -36,6 +40,16 @@ function isSafeSameOriginPath(path) {
   }
 }
 
+function normalizeScannedActions(actions) {
+  if (!Array.isArray(actions)) return [];
+
+  return actions.map((action) => ({
+    ...action,
+    // Fail closed: missing or unknown classifications require a manual click.
+    behavior: action?.behavior === "navigation" ? "navigation" : "manual",
+  }));
+}
+
 export function startBackgroundPageScan({
   pages = [],
   onPageScanned = () => {},
@@ -46,11 +60,13 @@ export function startBackgroundPageScan({
     return () => {};
   }
 
-  const routes = [...new Map(
-    (Array.isArray(pages) ? pages : [])
-      .filter((page) => page?.path && isSafeSameOriginPath(page.path))
-      .map((page) => [getCleanPath(page.path), page])
-  ).values()];
+  const routes = [
+    ...new Map(
+      (Array.isArray(pages) ? pages : [])
+        .filter((page) => page?.path && isSafeSameOriginPath(page.path))
+        .map((page) => [getCleanPath(page.path), page])
+    ).values(),
+  ];
 
   if (!routes.length) return () => {};
 
@@ -64,34 +80,53 @@ export function startBackgroundPageScan({
   const cleanupFrame = () => {
     if (timer) window.clearTimeout(timer);
     timer = null;
+
     if (iframe) {
       iframe.onload = null;
       iframe.onerror = null;
       iframe.remove();
     }
+
     iframe = null;
   };
 
   const finishCurrent = (result) => {
     if (cancelled || settled) return;
+
     settled = true;
     cleanupFrame();
+
     if (result) onPageScanned(result);
+
     index += 1;
     onProgress({ completed: index, total: routes.length });
     scanNext();
   };
 
   const handleMessage = (event) => {
-    if (cancelled || event.origin !== window.location.origin || !iframe || event.source !== iframe.contentWindow) return;
+    if (
+      cancelled ||
+      event.origin !== window.location.origin ||
+      !iframe ||
+      event.source !== iframe.contentWindow
+    ) {
+      return;
+    }
+
     const data = event.data;
+
     if (!data || data.type !== SCAN_MESSAGE || !currentPage) return;
 
     finishCurrent({
       path: getCleanPath(data.path || currentPage.path),
       title: data.title || currentPage.title || currentPage.name || "Website",
-      pageTitle: data.title || currentPage.pageTitle || currentPage.title || currentPage.name || "Website",
-      actions: Array.isArray(data.actions) ? data.actions : [],
+      pageTitle:
+        data.title ||
+        currentPage.pageTitle ||
+        currentPage.title ||
+        currentPage.name ||
+        "Website",
+      actions: normalizeScannedActions(data.actions),
       scanStatus: "complete",
       empty: data.empty === true,
     });
@@ -99,6 +134,7 @@ export function startBackgroundPageScan({
 
   const scanNext = () => {
     if (cancelled) return;
+
     if (index >= routes.length) {
       cleanupFrame();
       window.removeEventListener("message", handleMessage);
@@ -107,10 +143,12 @@ export function startBackgroundPageScan({
 
     currentPage = routes[index];
     settled = false;
+
     iframe = document.createElement("iframe");
     iframe.title = "Hourmaker background page scanner";
     iframe.tabIndex = -1;
     iframe.setAttribute("aria-label", "Background page scanner");
+
     Object.assign(iframe.style, {
       position: "fixed",
       left: "-10000px",
@@ -125,23 +163,36 @@ export function startBackgroundPageScan({
 
     iframe.onload = () => {
       // The app reports after React has rendered and its DOM has settled.
-      // Keep a timeout in case a protected/unsupported route never reports.
     };
-    iframe.onerror = () => finishCurrent({
-      path: getCleanPath(currentPage.path),
-      title: currentPage.title || currentPage.name || "Website",
-      pageTitle: currentPage.pageTitle || currentPage.title || currentPage.name || "Website",
-      actions: [],
-      scanStatus: "failed",
-    });
 
-    timer = window.setTimeout(() => finishCurrent({
-      path: getCleanPath(currentPage.path),
-      title: currentPage.title || currentPage.name || "Website",
-      pageTitle: currentPage.pageTitle || currentPage.title || currentPage.name || "Website",
-      actions: [],
-      scanStatus: "timeout",
-    }), routeTimeout);
+    iframe.onerror = () =>
+      finishCurrent({
+        path: getCleanPath(currentPage.path),
+        title: currentPage.title || currentPage.name || "Website",
+        pageTitle:
+          currentPage.pageTitle ||
+          currentPage.title ||
+          currentPage.name ||
+          "Website",
+        actions: [],
+        scanStatus: "failed",
+      });
+
+    timer = window.setTimeout(
+      () =>
+        finishCurrent({
+          path: getCleanPath(currentPage.path),
+          title: currentPage.title || currentPage.name || "Website",
+          pageTitle:
+            currentPage.pageTitle ||
+            currentPage.title ||
+            currentPage.name ||
+            "Website",
+          actions: [],
+          scanStatus: "timeout",
+        }),
+      routeTimeout
+    );
 
     iframe.src = getScanUrl(currentPage.path);
     document.body.appendChild(iframe);
