@@ -195,6 +195,15 @@ function Dashboard() {
             >
               Generate Report
             </button>
+            <button
+  type="button"
+  data-ai-action
+  
+>
+  New Data
+</button>
+
+            
            
           </div>
         </>
@@ -259,6 +268,13 @@ function Dashboard() {
             <Link className="action-button" to="/settings">
               Account Settings
             </Link>
+            <button
+  type="button"
+  className="primary-button"
+  
+>
+  New Data 1
+</button>
           </div>
         </div>
       )}
@@ -579,6 +595,14 @@ function TeamPage({ members, setMembers }) {
 >
   Export Data
 </button>
+<button
+  type="button"
+  className="primary-button"
+  
+>
+  Pdf Data
+</button>
+
 
               
             </form>
@@ -834,6 +858,11 @@ function InvitePage({ members, setMembers }) {
             onChange={(event) => setName(event.target.value)}
             required
           />
+          <a className="primary-button" href="#">
+  new pdf
+
+
+</a>
 
           <label>Email Address</label>
 

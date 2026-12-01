@@ -8,6 +8,7 @@ import {
   discoverCurrentPage,
   findDiscoveredButton,
   highlightDiscoveredButton,
+  activateNavigationControl,
   isSensitiveButton,
   isVisible,
   observePageButtons,
@@ -157,6 +158,7 @@ function saveDiscoveredActions(actions, pagePath) {
       path: item.page || pagePath,
       pageTitle: item.pageTitle || document.title || "Website",
       type: "action",
+      behavior: item.behavior === "navigation" ? "navigation" : "manual",
       risk: item.risk || "normal",
       sensitive: item.sensitive === true,
       enabled: item.enabled !== false,
@@ -202,6 +204,7 @@ function replaceScannedPageActions(pagePath, actions, pageTitle) {
       path: item.page || pagePath,
       pageTitle: item.pageTitle || pageTitle || "Website",
       type: "action",
+      behavior: item.behavior === "navigation" ? "navigation" : "manual",
       lastSeenAt: Date.now(),
     };
     byIdentity.set(getActionIdentity(normalized), normalized);
@@ -314,6 +317,7 @@ function toButtonCapabilities(buttons) {
       label: item.label || item.name || "",
       description: item.description || item.name || item.label || "",
       type: "action",
+      behavior: item.behavior === "navigation" ? "navigation" : "manual",
       category: item.category || "ui-action",
       page:
         item.page ||
@@ -660,6 +664,7 @@ export default function AISearchBar({
         enabled: item.enabled !== false,
         visible: item.visible !== false,
         type: "action",
+        behavior: item.behavior === "navigation" ? "navigation" : "manual",
       });
     });
     return Array.from(uniqueActions.values());
@@ -777,9 +782,8 @@ export default function AISearchBar({
     clearSearch();
     navigate(item.path);
   }
-  /* -------------------- Preview selected action (no execution) -------------------- */
-  // Preview an action without triggering it.
-  // The user must click the real page button to execute it.
+  /* -------------------- Handle navigation or preview manual action -------------------- */
+  // Manual actions are highlighted; explicitly declared navigation controls may open.
   function previewAction(capability) {
     const button = findDiscoveredButton(capability);
     if (!button || !button.isConnected || !isVisible(button)) {
@@ -789,6 +793,47 @@ export default function AISearchBar({
     highlightDiscoveredButton(button);
     setAiResponse(
       `Found action: ${capability.name || capability.label}. It has not been executed. Click the highlighted button on the page when you want to run it.`
+    );
+    return true;
+  }
+  /*
+   * Navigation controls must be explicitly marked by the app developer.
+   * All unknown controls default to manual and are only highlighted.
+   */
+  function handleMatchedCapability(capability) {
+    if (capability?.behavior !== "navigation") {
+      return previewAction(capability);
+    }
+
+    const result = activateNavigationControl(capability);
+
+    if (!result?.success) {
+      return previewAction(capability);
+    }
+
+    if (result.href) {
+      try {
+        const destination = new URL(result.href, window.location.origin);
+
+        if (destination.origin !== window.location.origin) {
+          return previewAction(capability);
+        }
+
+        const destinationPath =
+          destination.pathname + destination.search + destination.hash;
+
+        setAiResponse(
+          `Opening ${capability.name || capability.label}...`
+        );
+        navigate(destinationPath);
+        return true;
+      } catch {
+        return previewAction(capability);
+      }
+    }
+
+    setAiResponse(
+      `Opened ${capability.name || capability.label}.`
     );
     return true;
   }
@@ -844,7 +889,7 @@ export default function AISearchBar({
           }
         }
         window.sessionStorage.removeItem(PENDING_KEY);
-        previewAction(selected);
+        handleMatchedCapability(selected);
       } catch (err) {
         console.error("Pending action error:", err);
         if (!cancelled) {
@@ -892,7 +937,7 @@ export default function AISearchBar({
         capabilities
       );
       if (directMatch) {
-        previewAction(directMatch);
+        handleMatchedCapability(directMatch);
         return;
       }
       // 3. Search dynamically discovered actions across scanned routes.
@@ -936,7 +981,7 @@ export default function AISearchBar({
           actionResult.result?.intent === "action" &&
           isRelevantAction(searchTerm, selectedAction)
         ) {
-          previewAction(selectedAction);
+          handleMatchedCapability(selectedAction);
           return;
         }
       }
