@@ -910,6 +910,13 @@ function InvitePage({ members, setMembers }) {
             >
               Reset Form
             </button>
+            <button
+  type="button"
+  data-ai-action
+  data-ai-action-id="Account Created"
+>
+  Account Created
+</button>
             
           </div>
         </form>
@@ -999,13 +1006,7 @@ function SettingsPage() {
               >
                 Save Profile Changes
               </button>
-              <button
-  type="button"
-  data-ai-action
-  data-ai-action-id="Account Created"
->
-  Account Created
-</button>
+              
             </form>
           </>
         )}
@@ -1076,6 +1077,7 @@ function SettingsPage() {
             >
               Logout
             </button>
+            
           </>
         )}
 

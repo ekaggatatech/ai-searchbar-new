@@ -234,15 +234,11 @@ Find the most appropriate page for the user's request.
 
 Select only page capabilities.
 
-The intent must be:
-- navigate: when the user wants to open or view a page.
-- action: when the user wants to perform an operation on a page.
-
+The intent must always be "navigate" because this mode selects a page only.
 Examples:
 - Open dashboard -> navigate
 - Show team members -> navigate
-- Invite a new member -> action
-- Edit an employee -> action
+- Find the attendance page -> navigate
 
 Use the select_capability function.
 `;
@@ -443,6 +439,8 @@ export async function runAssistant(
 
       tools: [selectionDeclaration],
 
+      // Let the model decline when no supplied capability is relevant.
+      // The frontend treats a response without a tool call as "no match".
       tool_choice: "auto",
 
       temperature: 0.2,
@@ -503,7 +501,7 @@ export async function runAssistant(
     // Validate intent
     const allowedIntents =
       mode === "route"
-        ? ["navigate", "action"]
+        ? ["navigate"]
         : ["action"];
 
     if (!allowedIntents.includes(intent)) {

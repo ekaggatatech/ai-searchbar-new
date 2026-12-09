@@ -8,7 +8,6 @@ import {
   discoverCurrentPage,
   findDiscoveredButton,
   highlightDiscoveredButton,
-  activateNavigationControl,
   isSensitiveButton,
   isVisible,
   observePageButtons,
@@ -45,24 +44,20 @@ function normalize(value) {
     .replace(/\s+/g, " ")
     .trim();
 }
-
 function getSearchWords(value) {
   return normalize(value)
     .split(" ")
     .filter((word) => word && !STOP_WORDS.has(word));
 }
-
 function getPathWithoutQuery(path) {
   return String(path || "").split("?")[0];
 }
-
 function getRouteForAction(action, availablePages) {
   const actionPath = getPathWithoutQuery(action?.page || action?.path);
   return availablePages.find(
     (page) => getPathWithoutQuery(page.path) === actionPath
   );
 }
-
 function getPageTitle(path, availablePages, actions = []) {
   const matchingAction = actions.find(
     (action) =>
@@ -76,7 +71,6 @@ function getPageTitle(path, availablePages, actions = []) {
   );
   return route?.pageTitle || route?.title || route?.name || "Website";
 }
-
 function isPendingDestination(path, location) {
   if (!path) return false;
   const [targetPath, targetQuery] = String(path).split("?");
@@ -84,7 +78,6 @@ function isPendingDestination(path, location) {
   if (targetQuery) return location.search === `?${targetQuery}`;
   return true;
 }
-
 function readStorageJson(storage, key, fallback) {
   try {
     const raw = storage.getItem(key);
@@ -95,7 +88,6 @@ function readStorageJson(storage, key, fallback) {
     return fallback;
   }
 }
-
 /* -------------------- Dynamic action registry -------------------- */
 /*
   Use the visible action label as the fallback identity. The DOM-generated
@@ -112,7 +104,6 @@ function getActionIdentity(item) {
   const label = normalize(item?.name || item?.label);
   return label ? `label:${label}` : `id:${item?.id || ""}`;
 }
-
 function readRegisteredActions() {
   if (typeof window === "undefined") return [];
   const actions = readStorageJson(
@@ -122,7 +113,6 @@ function readRegisteredActions() {
   );
   return Array.isArray(actions) ? actions : [];
 }
-
 function writeRegisteredActions(actions) {
   try {
     window.localStorage.setItem(
@@ -133,7 +123,6 @@ function writeRegisteredActions(actions) {
     console.warn("Hourmaker AI: Could not save discovered actions.", error);
   }
 }
-
 function saveDiscoveredActions(actions, pagePath) {
   if (typeof window === "undefined") return readRegisteredActions();
   const previous = readRegisteredActions();
@@ -158,7 +147,6 @@ function saveDiscoveredActions(actions, pagePath) {
       path: item.page || pagePath,
       pageTitle: item.pageTitle || document.title || "Website",
       type: "action",
-      behavior: item.behavior === "navigation" ? "navigation" : "manual",
       risk: item.risk || "normal",
       sensitive: item.sensitive === true,
       enabled: item.enabled !== false,
@@ -176,7 +164,6 @@ function saveDiscoveredActions(actions, pagePath) {
   writeRegisteredActions(result);
   return result;
 }
-
 function replaceScannedPageActions(pagePath, actions, pageTitle) {
   const previous = readRegisteredActions();
   const pageKey = getPathWithoutQuery(pagePath);
@@ -204,7 +191,6 @@ function replaceScannedPageActions(pagePath, actions, pageTitle) {
       path: item.page || pagePath,
       pageTitle: item.pageTitle || pageTitle || "Website",
       type: "action",
-      behavior: item.behavior === "navigation" ? "navigation" : "manual",
       lastSeenAt: Date.now(),
     };
     byIdentity.set(getActionIdentity(normalized), normalized);
@@ -213,7 +199,6 @@ function replaceScannedPageActions(pagePath, actions, pageTitle) {
     Array.from(byIdentity.values()).slice(-MAX_STORED_ACTIONS)
   );
 }
-
 function findRegisteredAction(query) {
   const queryWords = getSearchWords(query);
   if (!queryWords.length) return null;
@@ -232,7 +217,6 @@ function findRegisteredAction(query) {
   });
   return matches.length === 1 ? matches[0] : null;
 }
-
 /* -------------------- NVIDIA backend -------------------- */
 function getSelectedCapability(result, capabilities) {
   if (
@@ -251,7 +235,6 @@ function getSelectedCapability(result, capabilities) {
     ) || null
   );
 }
-
 async function askAssistant(query, capabilities, mode = "action") {
   let response;
   try {
@@ -283,7 +266,6 @@ async function askAssistant(query, capabilities, mode = "action") {
   }
   return data;
 }
-
 /* -------------------- DOM discovery helpers -------------------- */
 async function waitForDiscoveredButtons() {
   const maxAttempts = 20;
@@ -301,7 +283,6 @@ async function waitForDiscoveredButtons() {
   }
   return [];
 }
-
 function toButtonCapabilities(buttons) {
   return (Array.isArray(buttons) ? buttons : [])
     .filter(
@@ -317,7 +298,6 @@ function toButtonCapabilities(buttons) {
       label: item.label || item.name || "",
       description: item.description || item.name || item.label || "",
       type: "action",
-      behavior: item.behavior === "navigation" ? "navigation" : "manual",
       category: item.category || "ui-action",
       page:
         item.page ||
@@ -329,7 +309,6 @@ function toButtonCapabilities(buttons) {
       visible: item.visible !== false,
     }));
 }
-
 /* -------------------- Action matching -------------------- */
 function findExactActionMatch(query, capabilities) {
   const queryWords = getSearchWords(query);
@@ -357,7 +336,6 @@ function findExactActionMatch(query, capabilities) {
   });
   return matches.length === 1 ? matches[0] : null;
 }
-
 function isRelevantAction(query, capability) {
   const queryWords = getSearchWords(query);
   if (!queryWords.length) return false;
@@ -375,7 +353,6 @@ function isRelevantAction(query, capability) {
     )
   );
 }
-
 function isPageNameQuery(query, page) {
   const queryWords = getSearchWords(query);
   const pageWords = normalize(
@@ -392,7 +369,6 @@ function isPageNameQuery(query, page) {
     )
   );
 }
-
 /* -------------------- Suggestion ranking -------------------- */
 function getSuggestionScore(query, item) {
   const queryWords = getSearchWords(query);
@@ -429,7 +405,6 @@ function getSuggestionScore(query, item) {
   }
   return score;
 }
-
 /* -------------------- Action safety -------------------- */
 function canExecuteButton(button, capability) {
   const risk = String(capability?.risk || "").toLowerCase();
@@ -455,7 +430,6 @@ function canExecuteButton(button, capability) {
       !isSensitiveButton(button)
   );
 }
-
 /* -------------------- Pending action storage -------------------- */
 function getPendingAction() {
   if (typeof window === "undefined") return null;
@@ -481,7 +455,6 @@ function getPendingAction() {
     return null;
   }
 }
-
 function readRecentSuggestions() {
   if (typeof window === "undefined") return [];
   const saved = readStorageJson(
@@ -491,7 +464,6 @@ function readRecentSuggestions() {
   );
   return Array.isArray(saved) ? saved : [];
 }
-
 /* =========================================================
    MAIN COMPONENT
 ========================================================= */
@@ -664,7 +636,6 @@ export default function AISearchBar({
         enabled: item.enabled !== false,
         visible: item.visible !== false,
         type: "action",
-        behavior: item.behavior === "navigation" ? "navigation" : "manual",
       });
     });
     return Array.from(uniqueActions.values());
@@ -782,8 +753,9 @@ export default function AISearchBar({
     clearSearch();
     navigate(item.path);
   }
-  /* -------------------- Handle navigation or preview manual action -------------------- */
-  // Manual actions are highlighted; explicitly declared navigation controls may open.
+  /* -------------------- Preview selected action (no execution) -------------------- */
+  // Preview an action without triggering it.
+  // The user must click the real page button to execute it.
   function previewAction(capability) {
     const button = findDiscoveredButton(capability);
     if (!button || !button.isConnected || !isVisible(button)) {
@@ -793,47 +765,6 @@ export default function AISearchBar({
     highlightDiscoveredButton(button);
     setAiResponse(
       `Found action: ${capability.name || capability.label}. It has not been executed. Click the highlighted button on the page when you want to run it.`
-    );
-    return true;
-  }
-  /*
-   * Navigation controls must be explicitly marked by the app developer.
-   * All unknown controls default to manual and are only highlighted.
-   */
-  function handleMatchedCapability(capability) {
-    if (capability?.behavior !== "navigation") {
-      return previewAction(capability);
-    }
-
-    const result = activateNavigationControl(capability);
-
-    if (!result?.success) {
-      return previewAction(capability);
-    }
-
-    if (result.href) {
-      try {
-        const destination = new URL(result.href, window.location.origin);
-
-        if (destination.origin !== window.location.origin) {
-          return previewAction(capability);
-        }
-
-        const destinationPath =
-          destination.pathname + destination.search + destination.hash;
-
-        setAiResponse(
-          `Opening ${capability.name || capability.label}...`
-        );
-        navigate(destinationPath);
-        return true;
-      } catch {
-        return previewAction(capability);
-      }
-    }
-
-    setAiResponse(
-      `Opened ${capability.name || capability.label}.`
     );
     return true;
   }
@@ -880,8 +811,7 @@ export default function AISearchBar({
           if (
             !selected ||
             !result.result ||
-            result.result.intent !== "action" ||
-            !isRelevantAction(pending.query, selected)
+            result.result.intent !== "action"
           ) {
             window.sessionStorage.removeItem(PENDING_KEY);
             setAiResponse("No matching action was found.");
@@ -889,7 +819,7 @@ export default function AISearchBar({
           }
         }
         window.sessionStorage.removeItem(PENDING_KEY);
-        handleMatchedCapability(selected);
+        previewAction(selected);
       } catch (err) {
         console.error("Pending action error:", err);
         if (!cancelled) {
@@ -923,69 +853,89 @@ export default function AISearchBar({
     setError("");
     setLoading(true);
     window.sessionStorage.removeItem(PENDING_KEY);
+
     try {
-      // 1. Discover actions currently visible on this page.
+      // 1. Discover controls on the current page.
       const discovered = await waitForDiscoveredButtons();
-      const capabilities = toButtonCapabilities(discovered);
-      console.log(
-        "Hourmaker AI: Current page actions",
-        capabilities
-      );
-      // 2. Match a currently visible action first.
-      const directMatch = findExactActionMatch(
-        searchTerm,
-        capabilities
-      );
+      const currentCapabilities = toButtonCapabilities(discovered);
+      console.log("Hourmaker AI: Current page actions", currentCapabilities);
+
+      // 2. Keep an exact local match fast, but let NVIDIA handle semantic wording.
+      const directMatch = findExactActionMatch(searchTerm, currentCapabilities);
       if (directMatch) {
-        handleMatchedCapability(directMatch);
+        previewAction(directMatch);
         return;
       }
-      // 3. Search dynamically discovered actions across scanned routes.
-      const registeredAction = findRegisteredAction(searchTerm);
-      if (registeredAction) {
-        const targetPath =
-          registeredAction.path || registeredAction.page;
-        if (targetPath) {
-          window.sessionStorage.setItem(
-            PENDING_KEY,
-            JSON.stringify({
-              query: registeredAction.name,
-              path: targetPath,
-              role: currentRole,
-              createdAt: Date.now(),
-            })
-          );
-          setQuery("");
-          setAiResponse(
-            `Opening ${
-              registeredAction.pageTitle || "the relevant page"
-            }...`
-          );
-          navigate(targetPath);
-          return;
-        }
-      }
-      // 4. Ask NVIDIA only about actions on the current page.
-      if (capabilities.length > 0) {
+
+      // 3. Ask NVIDIA to match against every automatically discovered action,
+      // including actions found by the background route scanner.
+      const storedActions = readRegisteredActions();
+      const globalActionCapabilities = Array.from(
+        new Map(
+          [...storedActions, ...currentCapabilities].map((item) => {
+            const identity = getActionIdentity(item);
+            const page = item.page || item.path || "";
+            return [identity, {
+              id: `action:${identity}`,
+              name: item.name || item.label || "Action",
+              label: item.label || item.name || "Action",
+              description: item.description || item.name || item.label || "Available action",
+              type: "action",
+              category: item.category || "ui-action",
+              page,
+              path: page,
+              pageTitle: item.pageTitle || "Website",
+              risk: item.risk || "normal",
+              sensitive: item.sensitive === true,
+              enabled: item.enabled !== false,
+              visible: item.visible !== false,
+            }];
+          })
+        ).values()
+      ).filter((item) => item.path && item.enabled && item.visible);
+
+      if (globalActionCapabilities.length > 0) {
         const actionResult = await askAssistant(
           searchTerm,
-          capabilities,
+          globalActionCapabilities,
           "action"
         );
         const selectedAction = getSelectedCapability(
           actionResult,
-          capabilities
+          globalActionCapabilities
         );
-        if (
-          selectedAction &&
-          actionResult.result?.intent === "action" &&
-          isRelevantAction(searchTerm, selectedAction)
-        ) {
-          handleMatchedCapability(selectedAction);
-          return;
+
+        // A valid tool selection is already checked server-side against the
+        // exact capability ID and type. Do not reject semantic matches by
+        // rechecking whether every query word appears in the button label.
+        if (selectedAction && actionResult.result?.intent === "action") {
+          const targetPath = selectedAction.path || selectedAction.page;
+          if (targetPath && isPendingDestination(targetPath, location)) {
+            const localButton = findDiscoveredButton(selectedAction);
+            if (localButton && isVisible(localButton)) {
+              previewAction({ ...selectedAction, id: localButton.getAttribute("data-hourmaker-ai-id") || selectedAction.id });
+              return;
+            }
+          }
+          if (targetPath) {
+            window.sessionStorage.setItem(
+              PENDING_KEY,
+              JSON.stringify({
+                query: selectedAction.name || searchTerm,
+                path: targetPath,
+                role: currentRole,
+                createdAt: Date.now(),
+              })
+            );
+            setQuery("");
+            setAiResponse(`Opening ${selectedAction.pageTitle || "the relevant page"}... The matching button will be highlighted; it will not be clicked automatically.`);
+            navigate(targetPath);
+            return;
+          }
         }
       }
-      // 5. Match page names locally. Do not guess a route.
+
+      // 4. Try local page-name matching before asking NVIDIA about pages.
       const pageMatches = availablePages.filter((page) =>
         isPageNameQuery(searchTerm, page)
       );
@@ -995,20 +945,39 @@ export default function AISearchBar({
         return;
       }
       if (pageMatches.length > 1) {
-        setAiResponse(
-          "More than one page matches your search. Please enter a more specific page name."
-        );
+        setAiResponse("More than one page matches your search. Please enter a more specific page name.");
         return;
       }
-      // 6. No action or page matched.
-      setAiResponse(
-        "No matching action or page found. Check that the route is available to your role and that its page has finished loading."
-      );
+
+      // 5. Semantic page selection via NVIDIA.
+      const pageCapabilities = availablePages.map((page) => ({
+        id: `page:${page.id || page.path}`,
+        name: page.pageTitle || page.title || page.name || page.path,
+        label: page.pageTitle || page.title || page.name || page.path,
+        description: page.description || `Open ${page.title || page.name || "page"}`,
+        type: "page",
+        category: "navigation",
+        path: page.path,
+        page: page.path,
+        pageTitle: page.pageTitle || page.title || page.name || "Page",
+        enabled: true,
+        visible: true,
+      }));
+
+      if (pageCapabilities.length > 0) {
+        const routeResult = await askAssistant(searchTerm, pageCapabilities, "route");
+        const selectedPage = getSelectedCapability(routeResult, pageCapabilities);
+        if (selectedPage && routeResult.result?.intent === "navigate" && selectedPage.path) {
+          clearSearch();
+          navigate(selectedPage.path);
+          return;
+        }
+      }
+
+      setAiResponse("No matching action or page found. Check that the page is available to your role and that its controls have finished loading.");
     } catch (err) {
       console.error("Hourmaker AI search error:", err);
-      setError(
-        err.message || "Unable to connect to Hourmaker AI."
-      );
+      setError(err.message || "Unable to connect to Hourmaker AI.");
     } finally {
       setLoading(false);
     }
