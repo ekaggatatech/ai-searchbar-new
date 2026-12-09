@@ -811,8 +811,7 @@ export default function AISearchBar({
           if (
             !selected ||
             !result.result ||
-            result.result.intent !== "action" ||
-            !isRelevantAction(pending.query, selected)
+            result.result.intent !== "action"
           ) {
             window.sessionStorage.removeItem(PENDING_KEY);
             setAiResponse("No matching action was found.");
@@ -849,101 +848,150 @@ export default function AISearchBar({
     event.preventDefault();
     const searchTerm = query.trim();
     if (!searchTerm || loading) return;
+
     setShowSuggestions(false);
     setAiResponse("");
     setError("");
     setLoading(true);
     window.sessionStorage.removeItem(PENDING_KEY);
+
     try {
-      // 1. Discover actions currently visible on this page.
+      // 1. Discover controls currently rendered on this page.
       const discovered = await waitForDiscoveredButtons();
-      const capabilities = toButtonCapabilities(discovered);
-      console.log(
-        "Hourmaker AI: Current page actions",
-        capabilities
-      );
-      // 2. Match a currently visible action first.
-      const directMatch = findExactActionMatch(
-        searchTerm,
-        capabilities
-      );
+      const currentCapabilities = toButtonCapabilities(discovered);
+
+      console.log("[Hourmaker] Search query:", searchTerm);
+      console.log("[Hourmaker] Current-page capabilities:", currentCapabilities.length);
+
+      // 2. Keep an unambiguous literal match fast.
+      const directMatch = findExactActionMatch(searchTerm, currentCapabilities);
       if (directMatch) {
         previewAction(directMatch);
         return;
       }
-      // 3. Search dynamically discovered actions across scanned routes.
-      const registeredAction = findRegisteredAction(searchTerm);
-      if (registeredAction) {
-        const targetPath =
-          registeredAction.path || registeredAction.page;
-        if (targetPath) {
-          window.sessionStorage.setItem(
-            PENDING_KEY,
-            JSON.stringify({
-              query: registeredAction.name,
-              path: targetPath,
-              role: currentRole,
-              createdAt: Date.now(),
-            })
-          );
-          setQuery("");
-          setAiResponse(
-            `Opening ${
-              registeredAction.pageTitle || "the relevant page"
-            }...`
-          );
-          navigate(targetPath);
-          return;
-        }
-      }
-      // 4. Ask NVIDIA only about actions on the current page.
-      if (capabilities.length > 0) {
+
+      // 3. Build a de-duplicated catalogue from background-scanned routes
+      // and the current page. Preserve the real DOM ID so highlighting works.
+      const actionMap = new Map();
+      [...readRegisteredActions(), ...currentCapabilities].forEach((item) => {
+        if (!item || !item.id || item.enabled === false || item.visible === false) return;
+        const identity = getActionIdentity(item);
+        const path = item.page || item.path || "";
+        if (!path) return;
+        actionMap.set(identity, {
+          id: String(item.id),
+          name: String(item.name || item.label || "Action"),
+          label: String(item.label || item.name || "Action"),
+          description: String(item.description || item.name || item.label || "Available action"),
+          type: "action",
+          category: item.category || "ui-action",
+          page: path,
+          path,
+          pageTitle: item.pageTitle || "Website",
+          risk: item.risk || "normal",
+          sensitive: item.sensitive === true,
+          enabled: true,
+          visible: true,
+        });
+      });
+
+      const globalActionCapabilities = Array.from(actionMap.values()).slice(0, 90);
+
+      // 4. Ask the backend/NVIDIA to interpret natural English against the
+      // complete discovered action list, not only the current page.
+      if (globalActionCapabilities.length > 0) {
+        console.log("[Hourmaker] Sending natural-language action query to backend.");
         const actionResult = await askAssistant(
           searchTerm,
-          capabilities,
+          globalActionCapabilities,
           "action"
         );
+        console.log("[Hourmaker] Action AI response:", actionResult);
+
         const selectedAction = getSelectedCapability(
           actionResult,
-          capabilities
+          globalActionCapabilities
         );
-        if (
-          selectedAction &&
-          actionResult.result?.intent === "action" &&
-          isRelevantAction(searchTerm, selectedAction)
-        ) {
-          previewAction(selectedAction);
+
+        if (selectedAction && actionResult.result?.intent === "action") {
+          const targetPath = selectedAction.path || selectedAction.page;
+
+          if (targetPath && isPendingDestination(targetPath, location)) {
+            // On the target page, highlight only. Never click the control.
+            const localTarget = findDiscoveredButton(selectedAction);
+            if (localTarget) {
+              previewAction(selectedAction);
+              return;
+            }
+          }
+
+          if (targetPath) {
+            window.sessionStorage.setItem(
+              PENDING_KEY,
+              JSON.stringify({
+                query: selectedAction.name || selectedAction.label,
+                path: targetPath,
+                role: currentRole,
+                createdAt: Date.now(),
+              })
+            );
+            setQuery("");
+            setAiResponse(
+              `I found "${selectedAction.name}". Opening ${selectedAction.pageTitle || "the relevant page"} so you can review it.`
+            );
+            navigate(targetPath);
+            return;
+          }
+        }
+      }
+
+      // 5. If no action matched, ask AI to select a page by meaning.
+      const pageCapabilitiesForAI = availablePages.map((page, index) => ({
+        id: `page:${page.id || page.path || index}`,
+        name: page.name || page.title || page.pageTitle || page.path,
+        label: page.title || page.name || page.pageTitle || page.path,
+        description: page.description || page.summary || page.title || page.name || "Application page",
+        type: "page",
+        category: "navigation",
+        page: page.path,
+        path: page.path,
+        pageTitle: page.pageTitle || page.title || page.name || "",
+        enabled: true,
+        visible: true,
+      }));
+
+      if (pageCapabilitiesForAI.length > 0) {
+        console.log("[Hourmaker] Sending natural-language page query to backend.");
+        const pageResult = await askAssistant(
+          searchTerm,
+          pageCapabilitiesForAI,
+          "route"
+        );
+        console.log("[Hourmaker] Page AI response:", pageResult);
+
+        const selectedPage = getSelectedCapability(
+          pageResult,
+          pageCapabilitiesForAI
+        );
+
+        if (selectedPage?.path) {
+          clearSearch();
+          navigate(selectedPage.path);
           return;
         }
       }
-      // 5. Match page names locally. Do not guess a route.
-      const pageMatches = availablePages.filter((page) =>
-        isPageNameQuery(searchTerm, page)
-      );
-      if (pageMatches.length === 1) {
-        clearSearch();
-        navigate(pageMatches[0].path);
-        return;
-      }
-      if (pageMatches.length > 1) {
-        setAiResponse(
-          "More than one page matches your search. Please enter a more specific page name."
-        );
-        return;
-      }
-      // 6. No action or page matched.
+
       setAiResponse(
-        "No matching action or page found. Check that the route is available to your role and that its page has finished loading."
+        "I couldn't find a matching page or button. Check that the page is available to your role and that its controls have been discovered."
       );
     } catch (err) {
-      console.error("Hourmaker AI search error:", err);
-      setError(
-        err.message || "Unable to connect to Hourmaker AI."
-      );
+      console.error("[Hourmaker] Natural-language search failed:", err);
+      setError(err.message || "Unable to connect to Hourmaker AI.");
     } finally {
       setLoading(false);
     }
   }
+
   /* -------------------- Input change -------------------- */
   function handleChange(event) {
     setQuery(event.target.value);

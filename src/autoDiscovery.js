@@ -89,20 +89,6 @@ export function isDisabled(element) {
 }
 
 /* -----------------------------------------
-   Navigation vs manual action classification
------------------------------------------ */
-
-export function getActionBehavior(element) {
-  const declaredType = String(
-    element?.getAttribute("data-ai-action-type") || ""
-  ).toLowerCase();
-
-  // Fail closed: only an explicit navigation declaration is automatic.
-  return declaredType === "navigation" ? "navigation" : "manual";
-}
-
-
-/* -----------------------------------------
    Read manually declared risk
 ----------------------------------------- */
 
@@ -324,8 +310,6 @@ export function discoverCurrentPage() {
         label,
 
       type: "action",
-      behavior: getActionBehavior(element),
-      declaredId: element.getAttribute("data-ai-action-id") || "",
 
       category:
         element.getAttribute("data-ai-category") ||
@@ -333,11 +317,7 @@ export function discoverCurrentPage() {
 
       page:
         element.getAttribute("data-ai-path") ||
-        (() => {
-          const url = new URL(window.location.href);
-          url.searchParams.delete("__hourmaker_scan");
-          return url.pathname + url.search;
-        })(),
+        (window.location.pathname + window.location.search),
 
       pageTitle:
         document.querySelector("h1")?.innerText ||
@@ -430,84 +410,6 @@ export function findDiscoveredButton(selected) {
 }
 
 /* -----------------------------------------
-   Activate explicitly declared navigation controls only
------------------------------------------ */
-
-export function activateNavigationControl(selected) {
-  const element =
-    selected?.nodeType === 1
-      ? selected
-      : findDiscoveredButton(selected);
-
-  if (
-    !element ||
-    !element.isConnected ||
-    !isVisible(element) ||
-    isDisabled(element) ||
-    getActionBehavior(element) !== "navigation" ||
-    isSensitiveButton(element) ||
-    getRisk(element) === "manual"
-  ) {
-    return {
-      success: false,
-      reason: "not-an-approved-navigation-control",
-    };
-  }
-
-  // For links, let AISearchBar use React Router rather than firing a DOM click.
-  if (element.tagName.toLowerCase() === "a") {
-    const href = element.getAttribute("href");
-
-    if (!href) {
-      return { success: false, reason: "missing-navigation-target" };
-    }
-
-    return {
-      success: true,
-      href,
-      activated: false,
-    };
-  }
-
-  // Only explicitly declared navigation buttons reach this point.
-  // This supports buttons that open a modal/drawer through their React handler.
-  const tagName = element.tagName.toLowerCase();
-
-  if (tagName === "button") {
-    // Do not auto-submit forms. Navigation buttons must explicitly be type="button".
-    if (element.type !== "button") {
-      return {
-        success: false,
-        reason: "submit-buttons-require-manual-click",
-      };
-    }
-
-    element.click();
-
-    return {
-      success: true,
-      href: null,
-      activated: true,
-    };
-  }
-
-  if (element.getAttribute("role") === "button") {
-    element.click();
-
-    return {
-      success: true,
-      href: null,
-      activated: true,
-    };
-  }
-
-  return {
-    success: false,
-    reason: "unsupported-navigation-control",
-  };
-}
-
-/* -----------------------------------------
    Highlight & Scroll to Action Target
 ----------------------------------------- */
 
@@ -593,7 +495,6 @@ export function observePageButtons(callback) {
       "hidden",
       "href",
       "data-ai-action-id",
-      "data-ai-action-type",
       "data-ai-description",
       "data-ai-category",
       "data-ai-risk",
