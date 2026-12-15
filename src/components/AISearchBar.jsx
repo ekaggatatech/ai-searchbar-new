@@ -90,19 +90,27 @@ function readStorageJson(storage, key, fallback) {
 }
 /* -------------------- Dynamic action registry -------------------- */
 /*
-  Use the visible action label as the fallback identity. The DOM-generated
-  element ID can change when a page is rendered in a different iframe.
-  Therefore a moved "Export Data" button updates its saved page instead of
-  leaving an old route behind.
-  If the application has two genuinely different controls with the same
-  label, give them distinct visible labels or add distinct data-ai-action-id
-  attributes to those controls.
+  Use the visible action label (or declared ID) together with its destination
+  route as the saved identity. DOM-generated element IDs can repeat between
+  background-scanned pages, so route context keeps same-name actions separate.
 */
 function getActionIdentity(item) {
   const explicitId = String(item?.declaredId || "").trim();
-  if (explicitId) return `declared:${explicitId}`;
   const label = normalize(item?.name || item?.label);
-  return label ? `label:${label}` : `id:${item?.id || ""}`;
+  const rawPath = String(item?.page || item?.path || "").trim();
+  const pageKey = rawPath
+    ? rawPath.split("#")[0].replace(/\/+$/, "") || "/"
+    : "unknown-page";
+
+  // The same visible action name on different routes represents two
+  // different destinations and must remain independently searchable.
+  const controlKey = explicitId
+    ? `declared:${explicitId}`
+    : label
+      ? `label:${label}`
+      : `id:${item?.id || ""}`;
+
+  return `${controlKey}::page:${pageKey}`;
 }
 function readRegisteredActions() {
   if (typeof window === "undefined") return [];
@@ -310,10 +318,10 @@ function toButtonCapabilities(buttons) {
     }));
 }
 /* -------------------- Action matching -------------------- */
-function findExactActionMatch(query, capabilities) {
+function findExactActionMatches(query, capabilities) {
   const queryWords = getSearchWords(query);
-  if (!queryWords.length) return null;
-  const matches = capabilities.filter((item) => {
+  if (!queryWords.length) return [];
+  return capabilities.filter((item) => {
     if (
       item.type !== "action" ||
       item.enabled === false ||
@@ -334,7 +342,44 @@ function findExactActionMatch(query, capabilities) {
       )
     );
   });
+}
+function findExactActionMatch(query, capabilities) {
+  const matches = findExactActionMatches(query, capabilities);
   return matches.length === 1 ? matches[0] : null;
+}
+function findDuplicateNameMatches(query, capabilities) {
+  const queryWords = getSearchWords(query);
+  if (!queryWords.length) return [];
+
+  return capabilities.filter((item) => {
+    if (
+      item.type !== "action" ||
+      item.enabled === false ||
+      item.visible === false
+    ) {
+      return false;
+    }
+
+    const nameWords = normalize(item.name || item.label)
+      .split(" ")
+      .filter(Boolean);
+    if (!nameWords.length) return false;
+
+    const queryMatchesName = queryWords.every((queryWord) =>
+      nameWords.some(
+        (nameWord) =>
+          nameWord === queryWord || nameWord.startsWith(queryWord)
+      )
+    );
+    const nameMatchesQuery = nameWords.every((nameWord) =>
+      queryWords.some(
+        (queryWord) =>
+          nameWord === queryWord || nameWord.startsWith(queryWord)
+      )
+    );
+
+    return queryMatchesName || nameMatchesQuery;
+  });
 }
 function isRelevantAction(query, capability) {
   const queryWords = getSearchWords(query);
@@ -478,6 +523,7 @@ export default function AISearchBar({
   const [showSuggestions, setShowSuggestions] = useState(false);
   const [loading, setLoading] = useState(false);
   const [aiResponse, setAiResponse] = useState("");
+  const [ambiguousActions, setAmbiguousActions] = useState([]);
   const [error, setError] = useState("");
   const [discoveredCapabilities, setDiscoveredCapabilities] = useState([]);
   const [selectedFilter, setSelectedFilter] = useState("all");
@@ -715,6 +761,7 @@ export default function AISearchBar({
     setQuery("");
     setShowSuggestions(false);
     setAiResponse("");
+    setAmbiguousActions([]);
     setError("");
   }
   /* -------------------- Save recent suggestion -------------------- */
@@ -851,6 +898,7 @@ export default function AISearchBar({
 
     setShowSuggestions(false);
     setAiResponse("");
+    setAmbiguousActions([]);
     setError("");
     setLoading(true);
     window.sessionStorage.removeItem(PENDING_KEY);
@@ -863,23 +911,18 @@ export default function AISearchBar({
       console.log("[Hourmaker] Search query:", searchTerm);
       console.log("[Hourmaker] Current-page capabilities:", currentCapabilities.length);
 
-      // 2. Keep an unambiguous literal match fast.
-      const directMatch = findExactActionMatch(searchTerm, currentCapabilities);
-      if (directMatch) {
-        previewAction(directMatch);
-        return;
-      }
-
-      // 3. Build a de-duplicated catalogue from background-scanned routes
-      // and the current page. Preserve the real DOM ID so highlighting works.
+      // 2. Build a de-duplicated catalogue from background-scanned routes
+      // and the current page. Keep identical labels from different pages.
       const actionMap = new Map();
       [...readRegisteredActions(), ...currentCapabilities].forEach((item) => {
         if (!item || !item.id || item.enabled === false || item.visible === false) return;
-        const identity = getActionIdentity(item);
         const path = item.page || item.path || "";
         if (!path) return;
+        const identity = getActionIdentity({ ...item, page: path });
         actionMap.set(identity, {
-          id: String(item.id),
+          // Backend capability IDs must be unique even when the DOM scanner
+          // generates the same local element ID on separate routes.
+          id: `global:${identity}`,
           name: String(item.name || item.label || "Action"),
           label: String(item.label || item.name || "Action"),
           description: String(item.description || item.name || item.label || "Available action"),
@@ -897,7 +940,29 @@ export default function AISearchBar({
 
       const globalActionCapabilities = Array.from(actionMap.values()).slice(0, 90);
 
-      // 4. Ask the backend/NVIDIA to interpret natural English against the
+      // 3. If the exact same action exists on multiple routes, ask the user
+      // which page they mean instead of silently selecting one.
+      const exactGlobalMatches = findDuplicateNameMatches(
+        searchTerm,
+        globalActionCapabilities
+      );
+      const matchingPages = new Set(
+        exactGlobalMatches.map((item) => getPathWithoutQuery(item.path || item.page))
+      );
+      if (exactGlobalMatches.length > 1 && matchingPages.size > 1) {
+        setAmbiguousActions(exactGlobalMatches);
+        setAiResponse("I found this action on multiple pages. Select the correct page:");
+        return;
+      }
+
+      // 4. Keep an unambiguous current-page literal match fast.
+      const directMatch = findExactActionMatch(searchTerm, currentCapabilities);
+      if (directMatch) {
+        previewAction(directMatch);
+        return;
+      }
+
+      // 5. Ask the backend/NVIDIA to interpret natural English against the
       // complete discovered action list, not only the current page.
       if (globalActionCapabilities.length > 0) {
         console.log("[Hourmaker] Sending natural-language action query to backend.");
@@ -945,7 +1010,7 @@ export default function AISearchBar({
         }
       }
 
-      // 5. If no action matched, ask AI to select a page by meaning.
+      // 6. If no action matched, ask AI to select a page by meaning.
       const pageCapabilitiesForAI = availablePages.map((page, index) => ({
         id: `page:${page.id || page.path || index}`,
         name: page.name || page.title || page.pageTitle || page.path,
@@ -996,6 +1061,7 @@ export default function AISearchBar({
   function handleChange(event) {
     setQuery(event.target.value);
     setAiResponse("");
+    setAmbiguousActions([]);
     setError("");
     setSelectedFilter("all");
     setShowSuggestions(true);
@@ -1097,6 +1163,23 @@ export default function AISearchBar({
         <div className="ai-answer ai-response">
           <h3>✧ Hourmaker AI</h3>
           {aiResponse && <p>{aiResponse}</p>}
+          {ambiguousActions.length > 0 && (
+            <div className="duplicate-action-list">
+              {ambiguousActions.map((item) => (
+                <button
+                  key={`${item.id}:${item.path}`}
+                  type="button"
+                  className="duplicate-action-option"
+                  onClick={() => openSuggestion(item)}
+                >
+                  <span className="duplicate-action-name">{item.name}</span>
+                  <span className="duplicate-action-page">
+                    {item.pageTitle || "Website"}
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
           {error && (
             <p className="search-error">{error}</p>
           )}

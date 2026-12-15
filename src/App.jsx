@@ -1006,7 +1006,13 @@ function SettingsPage() {
               >
                 Save Profile Changes
               </button>
-              
+              <button
+                type="button"
+                className="secondary-button"
+                
+              >
+                Account Created
+              </button>
             </form>
           </>
         )}
