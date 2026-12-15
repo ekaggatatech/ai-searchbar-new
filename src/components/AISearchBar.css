@@ -378,3 +378,43 @@
   position: relative !important;
   z-index: 50 !important;
 }
+
+
+/* Duplicate action choices: same button label on different pages. */
+.duplicate-action-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 0 10px 12px;
+}
+
+.duplicate-action-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 11px 12px;
+  border: 1px solid #e5e7eb;
+  border-radius: 9px;
+  background: #fff;
+  color: #111827;
+  text-align: left;
+  cursor: pointer;
+}
+
+.duplicate-action-option:hover {
+  border-color: #6366f1;
+  background: #f5f5ff;
+}
+
+.duplicate-action-name {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.duplicate-action-page {
+  color: #64748b;
+  font-size: 12px;
+  text-align: right;
+}
